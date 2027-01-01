@@ -3,6 +3,8 @@ const http = require('http');
 const PORT = 3000;
 const INITIAL_DELAY_MS = 3000;
 const STEP_MS = 2000;
+const MIN_DELAY_MS = 100;
+const MAX_DELAY_MS = 60000;
 
 const CSS = `@import url('https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght@6..144,400..900&display=swap');
 
@@ -255,7 +257,16 @@ const PATCHES = [
 ];
 
 const server = http.createServer((req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  let url;
+  try {
+    // Only the path and query are used, so resolve against a fixed base rather
+    // than the client-supplied Host header.
+    url = new URL(req.url, 'http://localhost');
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Bad Request');
+    return;
+  }
 
   if (ASSETS[url.pathname]) {
     const asset = ASSETS[url.pathname];
@@ -266,8 +277,10 @@ const server = http.createServer((req, res) => {
 
   if (url.pathname === '/' || url.pathname === '/index.html') {
     const stepParam = Number(url.searchParams.get('delay'));
-    const stepMs = Number.isFinite(stepParam) && stepParam >= 100 ? stepParam : STEP_MS;
-    const initialMs = Number.isFinite(stepParam) && stepParam >= 100 ? stepParam : INITIAL_DELAY_MS;
+    const hasCustomDelay = Number.isFinite(stepParam) && stepParam >= MIN_DELAY_MS;
+    const customMs = Math.min(stepParam, MAX_DELAY_MS);
+    const stepMs = hasCustomDelay ? customMs : STEP_MS;
+    const initialMs = hasCustomDelay ? customMs : INITIAL_DELAY_MS;
     const timers = [];
 
     res.writeHead(200, {
@@ -340,6 +353,11 @@ const server = http.createServer((req, res) => {
   res.end('Not Found');
 });
 
-server.listen(PORT, () => {
-  console.log(`Server running at http://localhost:${PORT}/`);
-});
+// Don't bind the port when required by the tests.
+if (require.main === module) {
+  server.listen(PORT, () => {
+    console.log(`Server running at http://localhost:${PORT}/`);
+  });
+}
+
+module.exports = server;
